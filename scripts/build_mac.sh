@@ -54,6 +54,10 @@ if [ -f "$ROOT_DIR/MacHost/Resources/AppIcon.icns" ]; then
 fi
 
 # Create Info.plist
+# Fork: no SUFeedURL, so Sparkle never starts. The upstream feed would offer
+# upstream builds, and installing one would replace this fork's app and drop
+# VPN support and encryption (see VPN_AND_SECURITY.md). Updates come from this
+# fork's GitHub Actions instead.
 cat > "$APP_DIR/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -79,12 +83,6 @@ cat > "$APP_DIR/Contents/Info.plist" << EOF
     <string>13.0</string>
     <key>LSUIElement</key>
     <false/>
-    <key>SUFeedURL</key>
-    <string>https://github.com/tranvuongquocdat/SideScreen/releases/latest/download/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>7bJdS/tTNvOEUEobUTrH7IxJsg/FBZcmSHyzY4ZU97I=</string>
-    <key>SUEnableAutomaticChecks</key>
-    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

@@ -45,6 +45,11 @@ The tablet reconnects to whichever address it paired with. To switch between hom
 
 Each run also runs the unit tests for both apps, including the encryption test vectors.
 
+## Updates and keeping up with upstream
+
+- **The Mac app does not update itself.** Upstream's Sparkle feed offers upstream builds, and installing one would replace this fork's app, dropping VPN support and encryption, so the tablet could no longer connect wirelessly. `scripts/build_mac.sh` leaves the feed out, which greys out **Check for Updates…**. Builds made before this change still have the feed: if one offers an update, choose **Skip This Version** and get a new build from Actions instead.
+- **Upstream is reviewed every week.** Helpful upstream changes are merged into a pull request to this fork. Changes that would remove or weaken the `SSWE`/`SSPE` handshakes, the AES-256-GCM records, the VPN address picker or the VPN-aware socket binding are left out. Nothing is posted to the upstream repository.
+
 ## Protocol reference
 
 All integers are big-endian.
