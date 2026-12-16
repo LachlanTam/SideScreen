@@ -47,7 +47,21 @@ private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-private extension NWEndpoint {
+private extension NWEndpoint.Host {
+    /// "192.168.0.95", without the "%en0" scope Network.framework may append.
+    var addressString: String {
+        let text: String
+        switch self {
+        case .ipv4(let v4): text = "\(v4)"
+        case .ipv6(let v6): text = "\(v6)"
+        case .name(let name, _): text = name
+        @unknown default: text = "\(self)"
+        }
+        return text.split(separator: "%").first.map(String.init) ?? text
+    }
+}
+
+extension NWEndpoint {
     var isLoopback: Bool {
         switch self {
         case .hostPort(let host, _):
@@ -491,6 +505,12 @@ class StreamingServer {
         }
     }
 
+    /// True when the client came in on one of the Mac's VPN tunnel addresses.
+    private static func isOverVPN(_ conn: NWConnection) -> Bool {
+        guard case .hostPort(let host, _)? = conn.currentPath?.localEndpoint else { return false }
+        return LANAddressResolver.vpnIPv4s().contains(host.addressString)
+    }
+
     private func onConnectionReady(_ conn: NWConnection) {
         if conn.endpoint.isLoopback {
             // Over USB (adb reverse) there is no handshake, so wait for the
@@ -513,7 +533,7 @@ class StreamingServer {
             conn.cancel()
             return
         }
-        debugLog("Client connected via network — running encrypted handshake")
+        debugLog("Client connected via \(Self.isOverVPN(conn) ? "VPN" : "LAN") — running encrypted handshake")
         runAuthHandshake(connection: conn, expectedToken: expected)
     }
 

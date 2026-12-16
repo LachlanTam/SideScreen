@@ -2,18 +2,23 @@ import Foundation
 import Darwin
 
 enum LANAddressResolver {
-    /// One usable IPv4 address on this Mac.
+    struct Interface: Equatable {
+        let name: String
+        let ip: String
+    }
+
+    /// One usable IPv4 address on this Mac, as listed in the "Address in QR"
+    /// picker (this fork).
     struct Candidate: Equatable, Hashable {
         let interface: String
         let ip: String
 
         /// Tailscale, WireGuard, ZeroTier and most other VPNs (virtual private
-        /// networks) appear on macOS as utun/ipsec/ppp/wg/zt interfaces, or use
-        /// the 100.64.0.0/10 carrier-grade NAT (network address translation)
-        /// range that Tailscale assigns.
+        /// networks) appear on macOS as tunnel interfaces (see `isTunnel`), or
+        /// use the 100.64.0.0/10 carrier-grade NAT (network address
+        /// translation) range that Tailscale assigns.
         var isVPN: Bool {
-            let vpnPrefixes = ["utun", "ipsec", "ppp", "wg", "zt", "tun", "tap"]
-            return vpnPrefixes.contains { interface.hasPrefix($0) } || LANAddressResolver.isCGNAT(ip)
+            LANAddressResolver.isTunnel(interface) || LANAddressResolver.isCGNAT(ip)
         }
 
         var label: String {
@@ -21,17 +26,66 @@ enum LANAddressResolver {
         }
     }
 
+    /// Most VPN addresses a pairing QR carries next to the LAN address.
+    static let maxVPNAddresses = 3
+
     /// UserDefaults key for the address the user picked for the QR code.
     /// Absent means automatic (primaryIPv4).
     static let pairingHostDefaultsKey = "wireless.pairingHost"
 
-    /// Every non-loopback, non-link-local IPv4 address that is up, LAN first.
-    static func allIPv4() -> [Candidate] {
+    /// Returns the first non-loopback, non-link-local IPv4 address from `getifaddrs`,
+    /// preferring `en0` (typical Wi-Fi / Ethernet) when present.
+    static func primaryIPv4() -> String? {
+        primary(in: ipv4Interfaces())
+    }
+
+    /// The Mac's addresses on VPN tunnels (Tailscale, WireGuard, a company
+    /// VPN…), for a tablet that cannot reach the LAN address: on another
+    /// network, or on a Wi-Fi that keeps its clients apart.
+    static func vpnIPv4s() -> [String] {
+        vpnAddresses(in: ipv4Interfaces())
+    }
+
+    static func primary(in interfaces: [Interface]) -> String? {
+        if let en0 = interfaces.first(where: { $0.name == "en0" }) { return en0.ip }
+        if let enN = interfaces.first(where: { $0.name.hasPrefix("en") }) { return enN.ip }
+        return interfaces.first?.ip
+    }
+
+    /// Tunnel addresses other than the primary one, in interface order, no repeats.
+    static func vpnAddresses(in interfaces: [Interface]) -> [String] {
+        let primary = primary(in: interfaces)
+        var seen = Set<String>()
+        return interfaces
+            .filter { isTunnel($0.name) && $0.ip != primary && seen.insert($0.ip).inserted }
+            .prefix(maxVPNAddresses)
+            .map(\.ip)
+    }
+
+    /// The QR's extra addresses (`alt`) when `host` is the address in the QR:
+    /// this Mac's VPN addresses other than `host`. With the picker on
+    /// Automatic or a LAN address, the tablet goes direct on the same Wi-Fi and
+    /// through the VPN elsewhere. With a VPN address picked, that address is
+    /// tried first and only other VPN addresses follow it.
+    static func altHosts(forQRHost host: String, in interfaces: [Interface]) -> [String] {
+        vpnAddresses(in: interfaces).filter { $0 != host }
+    }
+
+    /// Interface names macOS gives VPN tunnels: utun (Tailscale, WireGuard,
+    /// most VPN apps), ipsec and ppp (built-in VPN types), tun/tap, plus wg
+    /// and zt (WireGuard and ZeroTier set-ups that name their own interfaces;
+    /// this fork's addition).
+    static func isTunnel(_ name: String) -> Bool {
+        ["utun", "ipsec", "ppp", "tun", "tap", "wg", "zt"].contains { name.hasPrefix($0) }
+    }
+
+    /// Every up, non-loopback, non-link-local IPv4 address with its interface.
+    static func ipv4Interfaces() -> [Interface] {
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return [] }
         defer { freeifaddrs(ifaddrPtr) }
 
-        var candidates: [Candidate] = []
+        var interfaces: [Interface] = []
         var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let cur = ptr {
             let flags = Int32(cur.pointee.ifa_flags)
@@ -50,25 +104,30 @@ enum LANAddressResolver {
                     )
                     if rc == 0, let ip = String(validatingUTF8: host),
                        !isLoopback(ip), !isLinkLocal(ip) {
-                        let name = String(cString: cur.pointee.ifa_name)
-                        let candidate = Candidate(interface: name, ip: ip)
-                        if !candidates.contains(candidate) { candidates.append(candidate) }
+                        interfaces.append(Interface(name: String(cString: cur.pointee.ifa_name), ip: ip))
                     }
                 }
             }
             ptr = cur.pointee.ifa_next
         }
-        // LAN before VPN; keep discovery order otherwise.
-        return candidates.filter { !$0.isVPN } + candidates.filter { $0.isVPN }
+        return interfaces
     }
 
-    /// Returns the first non-loopback, non-link-local IPv4 address from `getifaddrs`,
-    /// preferring `en0` (typical Wi-Fi / Ethernet) when present.
-    static func primaryIPv4() -> String? {
-        let candidates = allIPv4()
-        if let en0 = candidates.first(where: { $0.interface == "en0" }) { return en0.ip }
-        if let enN = candidates.first(where: { $0.interface.hasPrefix("en") }) { return enN.ip }
-        return candidates.first?.ip
+    /// Every non-loopback, non-link-local IPv4 address that is up, LAN first,
+    /// for the "Address in QR" picker.
+    static func allIPv4() -> [Candidate] {
+        candidates(in: ipv4Interfaces())
+    }
+
+    /// `interfaces` as picker entries: no repeats, LAN before VPN, discovery
+    /// order otherwise.
+    static func candidates(in interfaces: [Interface]) -> [Candidate] {
+        var candidates: [Candidate] = []
+        for interface in interfaces {
+            let candidate = Candidate(interface: interface.name, ip: interface.ip)
+            if !candidates.contains(candidate) { candidates.append(candidate) }
+        }
+        return candidates.filter { !$0.isVPN } + candidates.filter { $0.isVPN }
     }
 
     /// The address to put in the pairing QR code: the user's pick when it is
