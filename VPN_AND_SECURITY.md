@@ -8,15 +8,17 @@ Both apps must run this version. The new Mac app refuses the old unencrypted han
 
 1. Install Tailscale on the Mac and the tablet and sign both in to the same account.
 2. On the Mac, open Side Screen, go to the Wireless section and start the server.
-3. Under **Address in QR**, pick the address marked **VPN** (for Tailscale it starts with `100.`).
+3. Leave **Address in QR** on **Automatic**. Since upstream 1.3.0 the QR carries the Mac's Wi-Fi address and, next to it, its VPN addresses (shown as **VPN:** under the QR).
 4. On the tablet, scan the QR code. Code pairing also works: type the Mac's VPN address, the port and the 8-digit code.
 
-The tablet reconnects to whichever address it paired with. To switch between home Wi-Fi and the VPN, pair again with the other address. The Tailscale address works at home too, so picking it once covers both.
+When the tablet has a VPN running, it tries the Wi-Fi address first, briefly, and then the VPN address, one connection at a time. So at home it goes straight over Wi-Fi, and away from home it goes through Tailscale, without pairing again. Without a VPN on the tablet it only tries the Wi-Fi address.
+
+To always go through the VPN, even at home, pick the address marked **VPN** (for Tailscale it starts with `100.`) under **Address in QR** and scan again. **Custom…** takes a typed address or a Tailscale MagicDNS name. Whatever address answers, the encrypted handshake below checks that it is your Mac before anything is sent.
 
 ### What was wrong
 
-- **Android bound every wireless socket to the Wi-Fi network** (a workaround for LG / Android 12 routing). A socket bound to Wi-Fi ignores the VPN's routes, so a Mac at a `100.x.x.x` Tailscale address could never be reached (upstream issue #121). The app now binds to Wi-Fi only when the Mac's address is on the Wi-Fi network's own subnet. Otherwise it uses normal routing, which goes through the VPN.
-- **The Mac always put its `en0` address in the QR code**, so QR pairing could not target a VPN address. There is now a picker listing every address on the Mac, with VPN interfaces (utun, WireGuard, ZeroTier, and the 100.64.0.0/10 range Tailscale uses) labelled.
+- **Android bound every wireless socket to the Wi-Fi network** (a workaround for LG / Android 12 routing). A socket bound to Wi-Fi ignores the VPN's routes, so a Mac at a `100.x.x.x` Tailscale address could never be reached (upstream issue #121). The app now binds to Wi-Fi only when the Mac's address is on the Wi-Fi network's own subnet. Otherwise it uses normal routing, which goes through the VPN. Upstream 1.3.0 shipped the same rule, and adds that a VPN on the tablet which refuses the Wi-Fi bind gets a second try on the normal route; the fork now uses upstream's version of this code.
+- **The Mac always put its `en0` address in the QR code**, so QR pairing could not target a VPN address. There is now a picker listing every address on the Mac, with VPN interfaces (utun, WireGuard, ZeroTier, and the 100.64.0.0/10 range Tailscale uses) labelled. Upstream 1.3.0 also puts the VPN addresses in the QR as extra addresses; the fork keeps its picker on top of that.
 
 ## What is secured now
 
